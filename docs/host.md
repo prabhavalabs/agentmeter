@@ -32,7 +32,7 @@ agentmeter service status
 agentmeter service uninstall
 ```
 
-- `doctor` checks Python, required libraries, CodexBar, and configuration.
+- `doctor` checks Python, required libraries, CodexBar, configuration, and whether every configured provider is enabled in CodexBar.
 - `snapshot` collects and prints one privacy-filtered model without contacting the display.
 - `send` collects, sends, waits for ACK, and exits.
 - `run` starts the observable bridge, owns the Bluetooth connection, and serves the native app.
@@ -68,7 +68,7 @@ Restarting the bridge clears threshold-crossing memory and may show one current 
 - Control state: `~/Library/Application Support/AgentMeter/control-state-v1.json`
 - Bounded history: `~/Library/Application Support/AgentMeter/history.sqlite3`
 - LaunchAgent: `~/Library/LaunchAgents/com.prabhavalabs.agentmeter.plist`
-- Configuration: `~/.config/AgentMeter/config.toml`
+- Configuration: `~/Library/Application Support/AgentMeter/config.toml` on macOS; `~/.config/AgentMeter/config.toml` on Linux (run `agentmeter doctor` to print the exact path)
 
 The isolated runtime also installs `agentmeter-claude-probe`, a small executable used only as CodexBar's Claude CLI path. It directly executes the signed-in Claude CLI with `--safe-mode`; it does not create another service or retain a child process.
 
@@ -84,7 +84,7 @@ AgentMeter suppresses CodexBar child output because provider tools can include p
 
 - **CodexBar command missing:** install it from CodexBar preferences and ensure `/opt/homebrew/bin` or `/usr/local/bin` is on `PATH`.
 - **Unsupported dashboard schema:** update AgentMeter and CodexBar to compatible releases.
-- **Provider unavailable:** enable and verify it in CodexBar, then keep its lowercase ID in the AgentMeter configuration. For Claude, also run `codexbar usage --provider claude --format json` to verify that either browser access or the Claude CLI fallback succeeds.
+- **Provider unavailable:** enable and verify it in CodexBar, then keep its lowercase ID in the AgentMeter configuration. Check its state with `codexbar config providers`; if it is disabled, run `codexbar config enable --provider <id>`. For Claude, also run `codexbar usage --provider claude --format json` to verify that either browser access or the Claude CLI fallback succeeds.
 - **Unexpected Claude plugin processes:** reinstall the background bridge from the current AgentMeter source. AgentMeter's Claude probe must use safe mode and must not start user hooks, plugins, or MCP servers. Existing plugin daemons started by an interactive Claude session are outside AgentMeter and may remain as a single healthy instance.
 - **No display discovered:** confirm Bluetooth is enabled and the screen shows its `AgentMeter-XXXX` waiting state. Hold the top button for five seconds if an old bond must be cleared.
 - **First send times out:** approve the macOS Bluetooth prompt, wait for pairing to finish, and retry once.
