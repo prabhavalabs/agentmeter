@@ -63,7 +63,7 @@ class ServicePaths:
             application_dir=application_dir,
             executable=application_dir / "venv/bin/agentmeter",
             launch_agent=home / "Library/LaunchAgents" / f"{LABEL}.plist",
-            config=home / ".config/AgentMeter/config.toml",
+            config=application_dir / "config.toml",
             stdout_log=logs / "bridge.log",
             stderr_log=logs / "bridge-error.log",
             ipc_socket=default_ipc_path(),
@@ -105,13 +105,18 @@ def install_service(source_root: Path, *, home: Path | None = None) -> ServicePa
     ):
         raise ServiceError("run service installation from the AgentMeter repository root")
 
-    paths = ServicePaths.for_home((home or Path.home()).resolve())
+    resolved_home = (home or Path.home()).resolve()
+    paths = ServicePaths.for_home(resolved_home)
+    legacy_config = resolved_home / ".config/AgentMeter/config.toml"
     paths.application_dir.mkdir(parents=True, exist_ok=True)
     paths.stdout_log.parent.mkdir(parents=True, exist_ok=True)
     paths.launch_agent.parent.mkdir(parents=True, exist_ok=True)
     paths.config.parent.mkdir(parents=True, exist_ok=True)
     if not paths.config.exists():
-        shutil.copyfile(source_root / "config.example.toml", paths.config)
+        config_source = (
+            legacy_config if legacy_config.exists() else source_root / "config.example.toml"
+        )
+        shutil.copyfile(config_source, paths.config)
 
     try:
         rotate_service_logs(paths)
