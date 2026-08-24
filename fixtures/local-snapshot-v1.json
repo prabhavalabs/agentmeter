@@ -1,0 +1,32 @@
+{
+  "schemaVersion": 1,
+  "generatedAtEpoch": 1785508800,
+  "providers": [
+    {
+      "id": "disk",
+      "name": "Disk",
+      "status": "ok",
+      "windows": [
+        {
+          "kind": "capacity",
+          "label": "Disk",
+          "usedPercent": 62,
+          "resetAtEpoch": null
+        }
+      ]
+    },
+    {
+      "id": "memory",
+      "name": "Memory",
+      "status": "ok",
+      "windows": [
+        {
+          "kind": "capacity",
+          "label": "Memory",
+          "usedPercent": 47,
+          "resetAtEpoch": null
+        }
+      ]
+    }
+  ]
+}

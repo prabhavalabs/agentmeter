@@ -10,6 +10,25 @@ from helpers import device_snapshot
 ROOT = Path(__file__).parents[2]
 
 
+def write_local_config(tmp_path: Path, source_path: Path) -> Path:
+    config_path = tmp_path / "config.toml"
+    config_path.write_text(
+        f"""
+[general]
+poll_interval_seconds = 60
+providers = ["memory", "disk"]
+source = "local-json"
+source_path = {json.dumps(str(source_path))}
+
+[display]
+brightness_percent = 55
+alert_thresholds = [75, 90]
+sound_enabled = false
+"""
+    )
+    return config_path
+
+
 def test_cli_prints_version(capsys) -> None:
     try:
         main(["--version"])
@@ -33,7 +52,7 @@ def test_snapshot_command_prints_device_json(monkeypatch, capsys) -> None:
         observed_providers.extend(config.provider_ids)
         return device_snapshot()
 
-    monkeypatch.setattr(cli, "collect_device_snapshot", fake_collect, raising=False)
+    monkeypatch.setattr(cli, "select_collector", lambda _config: fake_collect)
 
     assert main(["snapshot", "--config", str(ROOT / "config.example.toml")]) == 0
     assert json.loads(capsys.readouterr().out) == device_snapshot()
@@ -52,7 +71,7 @@ def test_pretty_snapshot_command_prints_only_device_visible_windows(monkeypatch,
     async def fake_collect(_config):
         return snapshot
 
-    monkeypatch.setattr(cli, "collect_device_snapshot", fake_collect, raising=False)
+    monkeypatch.setattr(cli, "select_collector", lambda _config: fake_collect)
 
     assert main(["snapshot", "--pretty", "--config", str(ROOT / "config.example.toml")]) == 0
     printed = json.loads(capsys.readouterr().out)
@@ -118,6 +137,121 @@ def test_doctor_reports_enabled_codexbar_providers(monkeypatch, capsys) -> None:
     assert observed_commands == ["/usr/local/bin/codexbar"]
 
 
+def test_snapshot_command_reads_local_json_source(tmp_path, capsys) -> None:
+    config_path = write_local_config(tmp_path, ROOT / "fixtures/local-snapshot-v1.json")
+
+    assert main(["snapshot", "--config", str(config_path)]) == 0
+    snapshot = json.loads(capsys.readouterr().out)
+    assert [provider["id"] for provider in snapshot["providers"]] == ["memory", "disk"]
+    assert snapshot["providers"][0]["windows"][0]["usedPercent"] == 47
+    assert snapshot["display"]["brightnessPercent"] == 55
+    assert snapshot["staleAfterSeconds"] == 180
+
+
+def test_snapshot_command_reports_invalid_local_json(tmp_path, capsys) -> None:
+    source_path = tmp_path / "invalid.json"
+    source_path.write_text("{not-json")
+    config_path = write_local_config(tmp_path, source_path)
+
+    assert main(["snapshot", "--config", str(config_path)]) == 1
+    assert "AgentMeter: local snapshot file is not valid JSON" in capsys.readouterr().err
+
+
+def test_doctor_accepts_valid_local_json_without_codexbar(
+    monkeypatch,
+    tmp_path,
+    capsys,
+) -> None:
+    import agentmeter_host.cli as cli
+
+    source_path = ROOT / "fixtures/local-snapshot-v1.json"
+    config_path = write_local_config(tmp_path, source_path)
+    monkeypatch.setattr(cli, "default_config_path", lambda: config_path)
+    monkeypatch.setattr(cli, "find_spec", lambda _name: object())
+    monkeypatch.setattr(cli.shutil, "which", lambda _name: None)
+    monkeypatch.setattr(
+        cli,
+        "read_enabled_provider_ids",
+        lambda _command: pytest.fail("CodexBar provider check should be skipped"),
+    )
+
+    assert main(["doctor"]) == 0
+    output = capsys.readouterr().out
+    assert "[MISSING] CodexBar command" in output
+    assert f"[OK] Local snapshot file: {source_path} (2 providers," in output
+    assert "Install CodexBar" not in output
+
+
+def test_doctor_rejects_missing_local_json_file(monkeypatch, tmp_path, capsys) -> None:
+    import agentmeter_host.cli as cli
+
+    source_path = tmp_path / "missing.json"
+    config_path = write_local_config(tmp_path, source_path)
+    monkeypatch.setattr(cli, "default_config_path", lambda: config_path)
+    monkeypatch.setattr(cli, "find_spec", lambda _name: object())
+    monkeypatch.setattr(cli.shutil, "which", lambda _name: None)
+    monkeypatch.setattr(
+        cli,
+        "read_enabled_provider_ids",
+        lambda _command: pytest.fail("CodexBar provider check should be skipped"),
+    )
+
+    assert main(["doctor"]) == 1
+    output = capsys.readouterr().out
+    assert f"[MISSING] Local snapshot file: {source_path}" in output
+    assert "file was not found" in output
+
+
+def test_doctor_treats_codexbar_provider_check_as_informational_for_local_source(
+    monkeypatch,
+    tmp_path,
+    capsys,
+) -> None:
+    import agentmeter_host.cli as cli
+
+    config_path = write_local_config(tmp_path, ROOT / "fixtures/local-snapshot-v1.json")
+    observed_commands = []
+    monkeypatch.setattr(cli, "default_config_path", lambda: config_path)
+    monkeypatch.setattr(cli, "find_spec", lambda _name: object())
+    monkeypatch.setattr(cli.shutil, "which", lambda _name: "/usr/local/bin/codexbar")
+    monkeypatch.setattr(
+        cli,
+        "read_enabled_provider_ids",
+        lambda command: observed_commands.append(command) or frozenset(),
+    )
+
+    assert main(["doctor"]) == 0
+    output = capsys.readouterr().out
+    assert "[INFO] CodexBar provider disabled (not required): memory" in output
+    assert "[INFO] CodexBar provider disabled (not required): disk" in output
+    assert observed_commands == ["/usr/local/bin/codexbar"]
+
+
+def test_doctor_rejects_local_snapshot_that_cannot_fit_device_message(
+    monkeypatch,
+    tmp_path,
+    capsys,
+) -> None:
+    import agentmeter_host.cli as cli
+    from agentmeter_host.local_source import LocalSourceError
+
+    source_path = ROOT / "fixtures/local-snapshot-v1.json"
+    config_path = write_local_config(tmp_path, source_path)
+
+    def fail_inspection(_config):
+        raise LocalSourceError("snapshot exceeds the 4096-byte device limit")
+
+    monkeypatch.setattr(cli, "default_config_path", lambda: config_path)
+    monkeypatch.setattr(cli, "find_spec", lambda _name: object())
+    monkeypatch.setattr(cli.shutil, "which", lambda _name: None)
+    monkeypatch.setattr(cli, "inspect_local_snapshot", fail_inspection)
+
+    assert main(["doctor"]) == 1
+    output = capsys.readouterr().out
+    assert f"[MISSING] Local snapshot file: {source_path}" in output
+    assert "snapshot exceeds the 4096-byte device limit" in output
+
+
 def test_doctor_reports_disabled_codexbar_provider(monkeypatch, capsys) -> None:
     import agentmeter_host.cli as cli
 
@@ -164,14 +298,16 @@ def test_send_command_runs_one_live_bridge_tick(monkeypatch) -> None:
     import agentmeter_host.cli as cli
 
     calls = []
+    selected_collector = object()
 
-    async def fake_run_bridge(config, *, once, on_error):
-        calls.append((config.provider_ids, once, on_error is not None))
+    async def fake_run_bridge(config, *, once, collector, on_error):
+        calls.append((config.provider_ids, once, collector, on_error is not None))
 
     monkeypatch.setattr(cli, "run_bridge", fake_run_bridge, raising=False)
+    monkeypatch.setattr(cli, "select_collector", lambda _config: selected_collector)
 
     assert main(["send", "--config", str(ROOT / "config.example.toml")]) == 0
-    assert calls == [(("codex", "claude", "gemini", "cursor"), True, True)]
+    assert calls == [(("codex", "claude", "gemini", "cursor"), True, selected_collector, True)]
 
 
 def test_run_command_starts_continuous_bridge(monkeypatch) -> None:

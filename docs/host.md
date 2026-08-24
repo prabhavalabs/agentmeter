@@ -4,6 +4,10 @@ The AgentMeter host converts a local CodexBar dashboard snapshot into the provid
 
 ## Data source
 
+CodexBar is the default data source. It can be replaced with a provider-neutral local JSON file
+written by any external collector; see [Local JSON source](configuration.md#local-json-source) for
+the configuration, format, limits, and freshness behavior.
+
 Install a recent CodexBar CLI and confirm:
 
 ```bash

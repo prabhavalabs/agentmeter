@@ -9,6 +9,8 @@ from platformdirs import user_data_path
 
 from agentmeter_host.normalization import DisplayPreferences
 
+_DEVICE_IDENTIFIER = re.compile(r"[a-z0-9_-]{1,23}")
+
 
 class ConfigError(ValueError):
     """AgentMeter configuration is missing or invalid."""
@@ -24,6 +26,24 @@ def default_control_settings_path() -> Path:
 
 def default_history_path() -> Path:
     return application_support_path() / "history.sqlite3"
+
+
+def is_device_identifier(value: object) -> bool:
+    return isinstance(value, str) and _DEVICE_IDENTIFIER.fullmatch(value) is not None
+
+
+def _source_path(value: object) -> Path | None:
+    if value is None:
+        return None
+    if not isinstance(value, str):
+        raise ConfigError("general source_path must be a string")
+    try:
+        path = Path(value).expanduser()
+    except RuntimeError as error:
+        raise ConfigError("general source_path could not be expanded") from error
+    if not path.is_absolute():
+        raise ConfigError("general source_path must be absolute after '~' expansion")
+    return path
 
 
 @dataclass(frozen=True)
@@ -47,6 +67,8 @@ class HostConfig:
     provider_ids: tuple[str, ...]
     display: DisplayPreferences
     transport: TransportConfig = field(default_factory=TransportConfig)
+    source: str = "codexbar"
+    source_path: Path | None = None
 
     def __post_init__(self) -> None:
         if not isinstance(self.poll_interval_seconds, int) or self.poll_interval_seconds < 30:
@@ -55,13 +77,18 @@ class HostConfig:
             self.provider_ids
         ):
             raise ConfigError("providers must contain between 1 and 8 unique IDs")
-        if any(
-            re.fullmatch(r"[a-z0-9_-]{1,23}", provider_id) is None
-            for provider_id in self.provider_ids
-        ):
+        if any(not is_device_identifier(provider_id) for provider_id in self.provider_ids):
             raise ConfigError(
                 "provider IDs must use 1-23 lowercase letters, numbers, underscores, or hyphens"
             )
+        if not isinstance(self.source, str) or self.source not in {"codexbar", "local-json"}:
+            raise ConfigError("general source must be 'codexbar' or 'local-json'")
+        if self.source == "local-json" and self.source_path is None:
+            raise ConfigError("general source_path is required when source is 'local-json'")
+        if self.source_path is not None and (
+            not isinstance(self.source_path, Path) or not self.source_path.is_absolute()
+        ):
+            raise ConfigError("general source_path must be absolute after '~' expansion")
 
 
 def load_config(path: Path) -> HostConfig:
@@ -87,6 +114,8 @@ def load_config(path: Path) -> HostConfig:
                 device_name_prefix=transport.get("device_name", "AgentMeter"),
                 serial_port=transport.get("serial_port"),
             ),
+            source=general.get("source", "codexbar"),
+            source_path=_source_path(general.get("source_path")),
         )
     except ConfigError:
         raise

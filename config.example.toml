@@ -4,6 +4,8 @@
 # The desktop app stores later changes in a private Application Support overlay.
 poll_interval_seconds = 300
 providers = ["codex", "claude", "gemini", "cursor"]
+# source = "codexbar"
+# source_path = "/absolute/path/to/local-snapshot-v1.json"
 
 [display]
 brightness_percent = 55
