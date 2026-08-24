@@ -4,6 +4,7 @@ import asyncio
 import os
 import secrets
 import shutil
+import signal
 import socket
 import sys
 from collections.abc import Mapping
@@ -52,13 +53,10 @@ def build_serve_process(
 
 
 def _installed_claude_shim() -> str | None:
-    command = shutil.which("agentmeter-claude-probe")
-    if command is not None:
-        return command
     sibling = Path(sys.executable).with_name("agentmeter-claude-probe")
     if sibling.is_file() and os.access(sibling, os.X_OK):
         return str(sibling)
-    return None
+    return shutil.which("agentmeter-claude-probe")
 
 
 def _installed_claude_command() -> str | None:
@@ -89,6 +87,7 @@ class CodexBarClient:
             headers={"Authorization": f"Bearer {self._token}"},
             timeout=_DASHBOARD_CLIENT_TIMEOUT_SECONDS,
             transport=self._transport,
+            trust_env=False,
         ) as client:
             try:
                 response = await client.get("/dashboard/v1/snapshot")
@@ -117,6 +116,7 @@ class CodexBarClient:
             headers={"Authorization": f"Bearer {self._token}"},
             timeout=_PROVIDER_CLIENT_TIMEOUT_SECONDS,
             transport=self._transport,
+            trust_env=False,
         ) as client:
             responses = await asyncio.gather(
                 *(self._fetch_provider_usage(client, provider_id) for provider_id in provider_ids)
@@ -158,6 +158,7 @@ class CodexBarClient:
                 base_url=self._base_url,
                 timeout=1,
                 transport=self._transport,
+                trust_env=False,
             ) as client:
                 response = await client.get("/health")
         except httpx.HTTPError:
@@ -213,6 +214,7 @@ class CodexBarServer:
                 env=environment,
                 stdout=asyncio.subprocess.DEVNULL,
                 stderr=asyncio.subprocess.DEVNULL,
+                start_new_session=True,
             )
         except OSError as error:
             raise CodexBarError("could not start the CodexBar command") from error
@@ -247,11 +249,17 @@ class CodexBarServer:
         if process is None or process.returncode is not None:
             return
         try:
-            process.terminate()
-        except ProcessLookupError:
-            return
+            os.killpg(process.pid, signal.SIGTERM)
+        except (ProcessLookupError, PermissionError):
+            try:
+                process.terminate()
+            except ProcessLookupError:
+                return
         try:
             await asyncio.wait_for(process.wait(), timeout=2)
         except TimeoutError:
-            process.kill()
+            try:
+                os.killpg(process.pid, signal.SIGKILL)
+            except (ProcessLookupError, PermissionError):
+                process.kill()
             await process.wait()
