@@ -14,7 +14,7 @@ from platformdirs import user_config_path
 
 from agentmeter_host import __version__
 from agentmeter_host.application import run_desktop_application
-from agentmeter_host.codexbar import CodexBarError
+from agentmeter_host.codexbar import CodexBarError, read_enabled_provider_ids
 from agentmeter_host.config import ConfigError, load_config
 from agentmeter_host.ipc.fake import SCENARIOS, run_fake_server
 from agentmeter_host.ipc.server import default_ipc_path
@@ -115,15 +115,16 @@ def build_parser() -> argparse.ArgumentParser:
 def run_doctor() -> int:
     config_path = default_config_path()
     try:
-        load_config(config_path)
-        config_ready = True
+        config = load_config(config_path)
     except ConfigError:
-        config_ready = False
+        config = None
+    config_ready = config is not None
+    codexbar_command = shutil.which("codexbar")
     checks = [
         ("Python 3.11 or later", sys.version_info >= (3, 11)),
         ("Bluetooth library", find_spec("bleak") is not None),
         ("HTTP library", find_spec("httpx") is not None),
-        ("CodexBar command", shutil.which("codexbar") is not None),
+        ("CodexBar command", codexbar_command is not None),
         ("Configuration file", config_ready),
     ]
 
@@ -134,7 +135,29 @@ def run_doctor() -> int:
         print(f"[{marker}] {label}")
 
     required_ready = all(available for _, available in checks)
-    if not checks[3][1]:
+    if config is not None:
+        if codexbar_command is None:
+            print("[WARN] Could not read CodexBar provider list (CodexBar command was not found)")
+        else:
+            try:
+                enabled_provider_ids = read_enabled_provider_ids(codexbar_command)
+            except CodexBarError as error:
+                print(f"[WARN] Could not read CodexBar provider list ({error})")
+            else:
+                disabled_provider_ids = tuple(
+                    provider_id
+                    for provider_id in config.provider_ids
+                    if provider_id not in enabled_provider_ids
+                )
+                if disabled_provider_ids:
+                    required_ready = False
+                    for provider_id in disabled_provider_ids:
+                        print(f"[MISSING] CodexBar provider disabled: {provider_id}")
+                        print(f"Run: codexbar config enable --provider {provider_id}")
+                else:
+                    providers = ", ".join(config.provider_ids)
+                    print(f"[OK] CodexBar providers enabled: {providers}")
+    if codexbar_command is None:
         print("Install CodexBar before running `agentmeter snapshot`.")
     if not config_ready:
         if config_path.is_file():

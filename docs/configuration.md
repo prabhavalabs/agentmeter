@@ -1,6 +1,6 @@
 # Configuration
 
-AgentMeter reads `~/.config/AgentMeter/config.toml` by default. Run `agentmeter doctor` to print the exact path. Local configuration files are excluded from version control.
+AgentMeter reads `~/Library/Application Support/AgentMeter/config.toml` on macOS and `~/.config/AgentMeter/config.toml` on Linux. Run `agentmeter doctor` to print the exact path. Local configuration files are excluded from version control.
 
 The TOML file is the readable source-install baseline. On first desktop-control launch, AgentMeter seeds a private `control-state-v1.json` overlay in Application Support. Later provider, interval, selected-device, and reconnect changes are written atomically to that overlay with mode `0600`. A corrupt overlay is reported and never silently replaced.
 

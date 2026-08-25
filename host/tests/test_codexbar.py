@@ -1,10 +1,102 @@
 import asyncio
 import json
 import os
+from subprocess import CompletedProcess, TimeoutExpired
 
 import httpx
 import pytest
 from helpers import dashboard_snapshot, provider_usage
+
+
+def test_reads_enabled_provider_ids_from_codexbar_config(monkeypatch) -> None:
+    from agentmeter_host.codexbar import read_enabled_provider_ids
+
+    observed_calls = []
+
+    def run(arguments, **kwargs):
+        observed_calls.append((arguments, kwargs))
+        payload = [
+            {"provider": "codex", "enabled": True},
+            {"provider": "claude", "enabled": False},
+            {"enabled": True},
+            {"provider": 7, "enabled": True},
+            {"provider": "gemini", "enabled": 1},
+            "not-an-object",
+        ]
+        return CompletedProcess(arguments, 0, stdout=json.dumps(payload).encode(), stderr=b"")
+
+    monkeypatch.setattr("agentmeter_host.codexbar.subprocess.run", run)
+
+    assert read_enabled_provider_ids("/usr/local/bin/codexbar") == frozenset({"codex"})
+    assert observed_calls == [
+        (
+            (
+                "/usr/local/bin/codexbar",
+                "config",
+                "providers",
+                "--format",
+                "json",
+            ),
+            {"capture_output": True, "timeout": 10, "check": False},
+        )
+    ]
+
+
+def test_enabled_provider_ids_reports_command_failure(monkeypatch) -> None:
+    from agentmeter_host.codexbar import CodexBarError, read_enabled_provider_ids
+
+    monkeypatch.setattr(
+        "agentmeter_host.codexbar.subprocess.run",
+        lambda arguments, **_kwargs: CompletedProcess(arguments, 7, stdout=b"", stderr=b""),
+    )
+
+    with pytest.raises(CodexBarError, match="exited with code 7"):
+        read_enabled_provider_ids("codexbar")
+
+
+def test_enabled_provider_ids_reports_timeout(monkeypatch) -> None:
+    from agentmeter_host.codexbar import CodexBarError, read_enabled_provider_ids
+
+    def run(arguments, **_kwargs):
+        raise TimeoutExpired(arguments, 10)
+
+    monkeypatch.setattr("agentmeter_host.codexbar.subprocess.run", run)
+
+    with pytest.raises(CodexBarError, match="timed out"):
+        read_enabled_provider_ids("codexbar")
+
+
+@pytest.mark.parametrize(
+    ("stdout", "match"),
+    [
+        (b"not-json", "not valid JSON"),
+        (b"{}", "not a JSON array"),
+    ],
+)
+def test_enabled_provider_ids_rejects_malformed_output(monkeypatch, stdout, match) -> None:
+    from agentmeter_host.codexbar import CodexBarError, read_enabled_provider_ids
+
+    monkeypatch.setattr(
+        "agentmeter_host.codexbar.subprocess.run",
+        lambda arguments, **_kwargs: CompletedProcess(arguments, 0, stdout=stdout, stderr=b""),
+    )
+
+    with pytest.raises(CodexBarError, match=match):
+        read_enabled_provider_ids("codexbar")
+
+
+def test_enabled_provider_ids_rejects_oversized_output(monkeypatch) -> None:
+    from agentmeter_host.codexbar import CodexBarError, read_enabled_provider_ids
+
+    monkeypatch.setattr(
+        "agentmeter_host.codexbar.subprocess.run",
+        lambda arguments, **_kwargs: CompletedProcess(
+            arguments, 0, stdout=b" " * 262_145, stderr=b""
+        ),
+    )
+
+    with pytest.raises(CodexBarError, match="larger than 262144 bytes"):
+        read_enabled_provider_ids("codexbar")
 
 
 @pytest.mark.asyncio

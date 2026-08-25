@@ -1,8 +1,10 @@
 import json
 from pathlib import Path
 
+import pytest
 from agentmeter_host import __version__
 from agentmeter_host.cli import main
+from agentmeter_host.codexbar import CodexBarError
 from helpers import device_snapshot
 
 ROOT = Path(__file__).parents[2]
@@ -64,12 +66,14 @@ def test_pretty_snapshot_command_prints_only_device_visible_windows(monkeypatch,
 def test_doctor_requires_codexbar_for_snapshot_collection(monkeypatch, capsys) -> None:
     import agentmeter_host.cli as cli
 
+    monkeypatch.setattr(cli, "default_config_path", lambda: ROOT / "config.example.toml")
     monkeypatch.setattr(cli, "find_spec", lambda _name: object())
     monkeypatch.setattr(cli.shutil, "which", lambda _name: None)
 
     assert main(["doctor"]) == 1
     output = capsys.readouterr().out
     assert "[MISSING] CodexBar command" in output
+    assert "[WARN] Could not read CodexBar provider list" in output
     assert "Install CodexBar before running `agentmeter snapshot`." in output
 
 
@@ -80,11 +84,80 @@ def test_doctor_reports_missing_configuration(monkeypatch, tmp_path, capsys) -> 
     monkeypatch.setattr(cli, "default_config_path", lambda: config_path)
     monkeypatch.setattr(cli, "find_spec", lambda _name: object())
     monkeypatch.setattr(cli.shutil, "which", lambda _name: "/usr/local/bin/codexbar")
+    monkeypatch.setattr(
+        cli,
+        "read_enabled_provider_ids",
+        lambda _command: pytest.fail("provider check should be skipped"),
+    )
 
     assert main(["doctor"]) == 1
     output = capsys.readouterr().out
     assert "[MISSING] Configuration file" in output
+    assert "CodexBar provider" not in output
     assert f"Copy config.example.toml to {config_path}." in output
+
+
+def test_doctor_reports_enabled_codexbar_providers(monkeypatch, capsys) -> None:
+    import agentmeter_host.cli as cli
+
+    observed_commands = []
+    monkeypatch.setattr(cli, "default_config_path", lambda: ROOT / "config.example.toml")
+    monkeypatch.setattr(cli, "find_spec", lambda _name: object())
+    monkeypatch.setattr(cli.shutil, "which", lambda _name: "/usr/local/bin/codexbar")
+    monkeypatch.setattr(
+        cli,
+        "read_enabled_provider_ids",
+        lambda command: (
+            observed_commands.append(command) or frozenset({"codex", "claude", "gemini", "cursor"})
+        ),
+    )
+
+    assert main(["doctor"]) == 0
+    output = capsys.readouterr().out
+    assert "[OK] CodexBar providers enabled: codex, claude, gemini, cursor" in output
+    assert observed_commands == ["/usr/local/bin/codexbar"]
+
+
+def test_doctor_reports_disabled_codexbar_provider(monkeypatch, capsys) -> None:
+    import agentmeter_host.cli as cli
+
+    monkeypatch.setattr(cli, "default_config_path", lambda: ROOT / "config.example.toml")
+    monkeypatch.setattr(cli, "find_spec", lambda _name: object())
+    monkeypatch.setattr(cli.shutil, "which", lambda _name: "/usr/local/bin/codexbar")
+    monkeypatch.setattr(
+        cli,
+        "read_enabled_provider_ids",
+        lambda _command: frozenset({"codex", "gemini", "cursor"}),
+    )
+
+    assert main(["doctor"]) == 1
+    output = capsys.readouterr().out
+    assert "[MISSING] CodexBar provider disabled: claude" in output
+    assert "Run: codexbar config enable --provider claude" in output
+
+
+@pytest.mark.parametrize(
+    "reason",
+    [
+        "provider list command exited with code 2",
+        "provider list command timed out",
+        "provider list was not valid JSON",
+    ],
+    ids=["command-failure", "timeout", "malformed-json"],
+)
+def test_doctor_warns_when_provider_list_cannot_be_read(reason, monkeypatch, capsys) -> None:
+    import agentmeter_host.cli as cli
+
+    def fail(_command):
+        raise CodexBarError(reason)
+
+    monkeypatch.setattr(cli, "default_config_path", lambda: ROOT / "config.example.toml")
+    monkeypatch.setattr(cli, "find_spec", lambda _name: object())
+    monkeypatch.setattr(cli.shutil, "which", lambda _name: "/usr/local/bin/codexbar")
+    monkeypatch.setattr(cli, "read_enabled_provider_ids", fail)
+
+    assert main(["doctor"]) == 0
+    assert f"[WARN] Could not read CodexBar provider list ({reason})" in capsys.readouterr().out
 
 
 def test_send_command_runs_one_live_bridge_tick(monkeypatch) -> None:
