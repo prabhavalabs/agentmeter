@@ -15,6 +15,8 @@ The upstream [CLI guide](https://github.com/steipete/CodexBar/blob/main/docs/cli
 
 For each refresh, AgentMeter starts `codexbar serve` on `127.0.0.1` with a temporary 256-bit bearer token, fetches one private snapshot, and stops the child. No CodexBar or provider CLI process is retained while the bridge waits for its next interval. AgentMeter applies a stricter allowlist before encoding the device message.
 
+Loopback requests ignore proxy environment variables. The CodexBar server runs in its own process group so its provider helpers are stopped with it.
+
 This lifecycle matters for providers such as Claude. A background process may be unable to read browser cookies under macOS privacy controls, causing CodexBar to fall back to the Claude CLI. AgentMeter routes that fallback through Claude Code's safe mode. Authentication and `/usage` remain available, while hooks, plugins, MCP servers, project instructions, skills, and other session customizations are not loaded by the passive probe. Normal interactive Claude sessions are unchanged.
 
 The on-demand lifecycle releases the provider helper's memory between updates. AgentMeter keeps its own one-hour last-good window cache across refreshes, so a failed provider row can still use recent values marked explicitly as `stale`/`Data delayed`, never live.
