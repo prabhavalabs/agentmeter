@@ -5,6 +5,7 @@ from typing import Any
 
 from agentmeter_host.codexbar import CodexBarServer
 from agentmeter_host.config import HostConfig
+from agentmeter_host.local_source import collect_local_snapshot
 from agentmeter_host.normalization import normalize_provider_usages
 
 
@@ -53,3 +54,9 @@ async def collect_device_snapshot(
 ) -> dict[str, Any]:
     async with DeviceSnapshotCollector(config, server_factory=server_factory) as collector:
         return await collector.collect(config, message_id=message_id)
+
+
+def select_collector(config: HostConfig) -> Callable[..., Any]:
+    if config.source == "local-json":
+        return collect_local_snapshot
+    return collect_device_snapshot

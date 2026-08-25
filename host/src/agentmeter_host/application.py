@@ -17,6 +17,8 @@ from agentmeter_host.control.events import EventBroker
 from agentmeter_host.control.history import HistoryStore
 from agentmeter_host.control.settings import ControlSettingsStore
 from agentmeter_host.ipc.server import IpcServer, default_ipc_path
+from agentmeter_host.local_source import LocalSnapshotCollector
+from agentmeter_host.snapshot import DeviceSnapshotCollector
 from agentmeter_host.transport.ble import BleakBackend, BleTransport
 
 
@@ -98,6 +100,9 @@ def build_application(
         settings_store,
         history,
         events,
+        collector_session_factory=(
+            LocalSnapshotCollector if config.source == "local-json" else DeviceSnapshotCollector
+        ),
     )
     server = IpcServer(ipc_path or default_ipc_path(), api=controller)
     return BridgeApplication(controller=controller, ipc_server=server)

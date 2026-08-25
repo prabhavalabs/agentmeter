@@ -20,6 +20,100 @@ def test_load_config_reads_host_data_source_settings() -> None:
     assert config.transport.preferred == "ble"
     assert config.transport.device_name_prefix == "AgentMeter"
     assert config.transport.serial_port is None
+    assert config.source == "codexbar"
+    assert config.source_path is None
+
+
+def test_load_config_rejects_unknown_snapshot_source(tmp_path) -> None:
+    from agentmeter_host.config import ConfigError, load_config
+
+    config_path = tmp_path / "config.toml"
+    config_path.write_text(
+        """
+[general]
+poll_interval_seconds = 60
+providers = ["disk"]
+source = "remote-json"
+
+[display]
+brightness_percent = 55
+alert_thresholds = [75, 90]
+sound_enabled = false
+"""
+    )
+
+    with pytest.raises(ConfigError, match="source must be 'codexbar' or 'local-json'"):
+        load_config(config_path)
+
+
+def test_load_config_requires_path_for_local_json_source(tmp_path) -> None:
+    from agentmeter_host.config import ConfigError, load_config
+
+    config_path = tmp_path / "config.toml"
+    config_path.write_text(
+        """
+[general]
+poll_interval_seconds = 60
+providers = ["disk"]
+source = "local-json"
+
+[display]
+brightness_percent = 55
+alert_thresholds = [75, 90]
+sound_enabled = false
+"""
+    )
+
+    with pytest.raises(ConfigError, match="source_path is required"):
+        load_config(config_path)
+
+
+def test_load_config_expands_local_json_home_path(monkeypatch, tmp_path) -> None:
+    from agentmeter_host.config import load_config
+
+    monkeypatch.setenv("HOME", str(tmp_path))
+    config_path = tmp_path / "config.toml"
+    config_path.write_text(
+        """
+[general]
+poll_interval_seconds = 60
+providers = ["disk"]
+source = "local-json"
+source_path = "~/snapshots/local.json"
+
+[display]
+brightness_percent = 55
+alert_thresholds = [75, 90]
+sound_enabled = false
+"""
+    )
+
+    config = load_config(config_path)
+
+    assert config.source_path == tmp_path / "snapshots/local.json"
+
+
+def test_load_config_rejects_relative_local_json_path(tmp_path) -> None:
+    from agentmeter_host.config import ConfigError, load_config
+
+    config_path = tmp_path / "config.toml"
+    config_path.write_text(
+        """
+[general]
+poll_interval_seconds = 60
+providers = ["disk"]
+source = "local-json"
+source_path = "snapshots/local.json"
+
+[display]
+brightness_percent = 55
+alert_thresholds = [75, 90]
+sound_enabled = false
+"""
+    )
+
+    with pytest.raises(ConfigError, match="must be absolute"):
+        load_config(config_path)
 
 
 def test_host_config_accepts_up_to_eight_provider_ids() -> None:

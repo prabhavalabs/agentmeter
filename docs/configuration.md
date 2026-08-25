@@ -1,6 +1,6 @@
 # Configuration
 
-AgentMeter reads `~/.config/AgentMeter/config.toml` by default. Run `agentmeter doctor` to print the exact path. Local configuration files are excluded from version control.
+AgentMeter reads `~/Library/Application Support/AgentMeter/config.toml` on macOS and `~/.config/AgentMeter/config.toml` on Linux. Run `agentmeter doctor` to print the exact path. Local configuration files are excluded from version control.
 
 The TOML file is the readable source-install baseline. On first desktop-control launch, AgentMeter seeds a private `control-state-v1.json` overlay in Application Support. Later provider, interval, selected-device, and reconnect changes are written atomically to that overlay with mode `0600`. A corrupt overlay is reported and never silently replaced.
 
@@ -10,10 +10,12 @@ The TOML file is the readable source-install baseline. On first desktop-control 
 [general]
 poll_interval_seconds = 300
 providers = ["codex", "claude", "gemini", "cursor"]
+source = "codexbar"
 ```
 
 - `poll_interval_seconds` is the delay between completed bridge sends. It must be at least 30 seconds. The recommended five-minute default keeps CPU and network activity low; use 60 seconds only when fresher quota values matter more than efficiency. Provider collection itself can add time between visible updates, while countdowns and full-view rotation continue locally on the display.
 - `providers` sets the available provider set and order and accepts one to eight unique IDs using lowercase letters, numbers, `_`, or `-`.
+- `source` selects `"codexbar"` (the default) or `"local-json"`.
 - A configured provider missing from CodexBar appears as unavailable instead of being silently removed.
 
 Use the display's gear menu or the macOS app to hide and order available providers without editing this file or restarting the bridge. This separation keeps the host responsible for collection and the display responsible for presentation. The ESP32 remains authoritative for display settings and confirms each revision before the app shows it as synced.
@@ -28,6 +30,57 @@ codexbar --provider cursor --format json --pretty
 ```
 
 The resulting AgentMeter card shows Cursor's available plan-usage windows and billing-cycle reset. Account identity, plan details, billing amounts, and raw dashboard responses remain on the Mac.
+
+## Local JSON source
+
+Any local collector can replace CodexBar by atomically writing a JSON file and selecting it in the
+general settings:
+
+```toml
+[general]
+poll_interval_seconds = 300
+providers = ["disk", "memory"]
+source = "local-json"
+source_path = "/absolute/path/to/local-snapshot-v1.json"
+```
+
+`source_path` is required in this mode. `~` is expanded, and the resulting path must be absolute.
+The source document has this provider-neutral shape:
+
+```json
+{
+  "schemaVersion": 1,
+  "generatedAtEpoch": 1785508800,
+  "providers": [
+    {
+      "id": "disk",
+      "name": "Disk",
+      "status": "ok",
+      "windows": [
+        {
+          "kind": "capacity",
+          "label": "Disk",
+          "usedPercent": 62,
+          "resetAtEpoch": null
+        }
+      ]
+    }
+  ]
+}
+```
+
+`schemaVersion` must be `1`, and `generatedAtEpoch` must be a non-negative integer. The file may
+contain one to eight providers. Provider IDs and window kinds use 1–23 lowercase letters, numbers,
+`_`, or `-`; provider names and window labels contain 1–23 characters. Each provider has at most
+three windows. `status` is `ok`, `stale`, `error`, or `unavailable`; `usedPercent` is an integer
+from 0 to 100 or `null`; and `resetAtEpoch` is a non-negative integer or `null`. Unknown keys are
+ignored. The file is limited to 65,536 bytes, and the projected device snapshot must fit the
+4,096-byte protocol limit.
+
+Providers are filtered and ordered by `providers`; a configured ID absent from the file is emitted
+as unavailable. AgentMeter timestamps the outgoing snapshot when it reads the file. If the file's
+`generatedAtEpoch` is older than `max(180, min(3600, poll_interval_seconds * 3))` seconds, providers
+whose status is `ok` are sent as `stale`.
 
 ## Display settings
 

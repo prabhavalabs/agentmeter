@@ -100,13 +100,17 @@ Mac, and a recent CodexBar installation. The application includes its own bridge
 and the source repository are needed only for development. The current community DMG is ad-hoc
 signed rather than Apple-notarized, so its first launch requires the documented manual approval.
 
+Run `agentmeter doctor` to print the exact configuration path. It is
+`~/Library/Application Support/AgentMeter/config.toml` on macOS and
+`~/.config/AgentMeter/config.toml` on Linux.
+
 ```bash
 git clone https://github.com/prabhavalabs/agentmeter.git
 cd agentmeter
 make setup
 
-mkdir -p "$HOME/.config/AgentMeter"
-cp config.example.toml "$HOME/.config/AgentMeter/config.toml"
+mkdir -p "$HOME/Library/Application Support/AgentMeter"
+cp config.example.toml "$HOME/Library/Application Support/AgentMeter/config.toml"
 .venv/bin/agentmeter doctor
 .venv/bin/agentmeter snapshot --pretty
 ```

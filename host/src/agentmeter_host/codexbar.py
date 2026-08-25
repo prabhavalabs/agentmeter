@@ -1,10 +1,12 @@
 from __future__ import annotations
 
 import asyncio
+import json
 import os
 import secrets
 import shutil
 import socket
+import subprocess
 import sys
 from collections.abc import Mapping
 from pathlib import Path
@@ -15,10 +17,46 @@ _CODEXBAR_REQUEST_TIMEOUT_SECONDS = 60
 _DASHBOARD_CLIENT_TIMEOUT_SECONDS = _CODEXBAR_REQUEST_TIMEOUT_SECONDS + 5
 _PROVIDER_CLIENT_TIMEOUT_SECONDS = 30
 _MAX_RESPONSE_BYTES = 65_536
+_PROVIDER_LIST_TIMEOUT_SECONDS = 10
+_MAX_PROVIDER_LIST_BYTES = 262_144
 
 
 class CodexBarError(RuntimeError):
-    """CodexBar could not provide a usable dashboard snapshot."""
+    """CodexBar could not provide usable data."""
+
+
+def read_enabled_provider_ids(command: str) -> frozenset[str]:
+    try:
+        result = subprocess.run(
+            (command, "config", "providers", "--format", "json"),
+            capture_output=True,
+            timeout=_PROVIDER_LIST_TIMEOUT_SECONDS,
+            check=False,
+        )
+    except subprocess.TimeoutExpired as error:
+        raise CodexBarError("provider list command timed out") from error
+    except OSError as error:
+        raise CodexBarError("could not start the provider list command") from error
+
+    if result.returncode != 0:
+        raise CodexBarError(f"provider list command exited with code {result.returncode}")
+    if len(result.stdout) > _MAX_PROVIDER_LIST_BYTES:
+        raise CodexBarError("provider list was larger than 262144 bytes")
+    try:
+        payload = json.loads(result.stdout)
+    except (json.JSONDecodeError, UnicodeDecodeError) as error:
+        raise CodexBarError("provider list was not valid JSON") from error
+    if not isinstance(payload, list):
+        raise CodexBarError("provider list was not a JSON array")
+
+    enabled_provider_ids: set[str] = set()
+    for item in payload:
+        if not isinstance(item, dict) or item.get("enabled") is not True:
+            continue
+        provider_id = item.get("provider")
+        if isinstance(provider_id, str):
+            enabled_provider_ids.add(provider_id)
+    return frozenset(enabled_provider_ids)
 
 
 def build_serve_process(

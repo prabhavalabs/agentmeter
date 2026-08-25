@@ -21,12 +21,16 @@ Configure and verify Codex, Claude, Gemini, Cursor, or any other supported accou
 
 ## Prepare AgentMeter
 
+Run `agentmeter doctor` to print the exact configuration path. It is
+`~/Library/Application Support/AgentMeter/config.toml` on macOS and
+`~/.config/AgentMeter/config.toml` on Linux.
+
 ```bash
 git clone https://github.com/prabhavalabs/agentmeter.git
 cd agentmeter
 make setup
-mkdir -p "$HOME/.config/AgentMeter"
-cp config.example.toml "$HOME/.config/AgentMeter/config.toml"
+mkdir -p "$HOME/Library/Application Support/AgentMeter"
+cp config.example.toml "$HOME/Library/Application Support/AgentMeter/config.toml"
 ```
 
 Run the local checks:
@@ -86,7 +90,7 @@ From the repository root:
 .venv/bin/agentmeter service status
 ```
 
-Installation creates an isolated runtime under `~/Library/Application Support/AgentMeter`, writes `~/Library/LaunchAgents/com.prabhavalabs.agentmeter.plist`, and starts the bridge immediately. The service uses the configuration in `~/.config/AgentMeter/config.toml` and starts again at login.
+Installation creates an isolated runtime under `~/Library/Application Support/AgentMeter`, writes `~/Library/LaunchAgents/com.prabhavalabs.agentmeter.plist`, and starts the bridge immediately. The service uses the configuration in `~/Library/Application Support/AgentMeter/config.toml` and starts again at login.
 
 Logs are intentionally quiet unless a collection or connection fails:
 

@@ -6,6 +6,7 @@ import json
 import shutil
 import signal
 import sys
+import time
 from collections.abc import Sequence
 from importlib.util import find_spec
 from pathlib import Path
@@ -14,10 +15,11 @@ from platformdirs import user_config_path
 
 from agentmeter_host import __version__
 from agentmeter_host.application import run_desktop_application
-from agentmeter_host.codexbar import CodexBarError
+from agentmeter_host.codexbar import CodexBarError, read_enabled_provider_ids
 from agentmeter_host.config import ConfigError, load_config
 from agentmeter_host.ipc.fake import SCENARIOS, run_fake_server
 from agentmeter_host.ipc.server import default_ipc_path
+from agentmeter_host.local_source import LocalSourceError, inspect_local_snapshot
 from agentmeter_host.normalization import NormalizationError
 from agentmeter_host.protocol import (
     DeviceProtocolError,
@@ -33,7 +35,7 @@ from agentmeter_host.service import (
     service_is_loaded,
     uninstall_service,
 )
-from agentmeter_host.snapshot import collect_device_snapshot
+from agentmeter_host.snapshot import select_collector
 from agentmeter_host.transport.ble import TransportError
 
 
@@ -115,15 +117,16 @@ def build_parser() -> argparse.ArgumentParser:
 def run_doctor() -> int:
     config_path = default_config_path()
     try:
-        load_config(config_path)
-        config_ready = True
+        config = load_config(config_path)
     except ConfigError:
-        config_ready = False
+        config = None
+    config_ready = config is not None
+    codexbar_command = shutil.which("codexbar")
     checks = [
         ("Python 3.11 or later", sys.version_info >= (3, 11)),
         ("Bluetooth library", find_spec("bleak") is not None),
         ("HTTP library", find_spec("httpx") is not None),
-        ("CodexBar command", shutil.which("codexbar") is not None),
+        ("CodexBar command", codexbar_command is not None),
         ("Configuration file", config_ready),
     ]
 
@@ -133,8 +136,51 @@ def run_doctor() -> int:
         marker = "OK" if available else "MISSING"
         print(f"[{marker}] {label}")
 
-    required_ready = all(available for _, available in checks)
-    if not checks[3][1]:
+    codexbar_required = config is None or config.source == "codexbar"
+    required_ready = all(
+        available for label, available in checks if codexbar_required or label != "CodexBar command"
+    )
+    if config is not None and config.source == "local-json":
+        try:
+            document = inspect_local_snapshot(config)
+        except LocalSourceError as error:
+            required_ready = False
+            print(f"[MISSING] Local snapshot file: {config.source_path} ({error})")
+        else:
+            age_seconds = max(0, int(time.time()) - document["generatedAtEpoch"])
+            print(
+                f"[OK] Local snapshot file: {config.source_path} "
+                f"({len(document['providers'])} providers, {age_seconds}s old)"
+            )
+    if config is not None:
+        if codexbar_command is None:
+            print("[WARN] Could not read CodexBar provider list (CodexBar command was not found)")
+        else:
+            try:
+                enabled_provider_ids = read_enabled_provider_ids(codexbar_command)
+            except CodexBarError as error:
+                print(f"[WARN] Could not read CodexBar provider list ({error})")
+            else:
+                disabled_provider_ids = tuple(
+                    provider_id
+                    for provider_id in config.provider_ids
+                    if provider_id not in enabled_provider_ids
+                )
+                if disabled_provider_ids:
+                    if codexbar_required:
+                        required_ready = False
+                        for provider_id in disabled_provider_ids:
+                            print(f"[MISSING] CodexBar provider disabled: {provider_id}")
+                            print(f"Run: codexbar config enable --provider {provider_id}")
+                    else:
+                        for provider_id in disabled_provider_ids:
+                            print(
+                                f"[INFO] CodexBar provider disabled (not required): {provider_id}"
+                            )
+                else:
+                    providers = ", ".join(config.provider_ids)
+                    print(f"[OK] CodexBar providers enabled: {providers}")
+    if codexbar_required and codexbar_command is None:
         print("Install CodexBar before running `agentmeter snapshot`.")
     if not config_ready:
         if config_path.is_file():
@@ -147,9 +193,15 @@ def run_doctor() -> int:
 def run_snapshot(config_path: Path, *, pretty: bool) -> int:
     try:
         config = load_config(config_path)
-        snapshot = asyncio.run(collect_device_snapshot(config))
+        snapshot = asyncio.run(select_collector(config)(config))
         payload = encode_device_snapshot(snapshot)
-    except (ConfigError, CodexBarError, NormalizationError, DeviceProtocolError) as error:
+    except (
+        ConfigError,
+        CodexBarError,
+        LocalSourceError,
+        NormalizationError,
+        DeviceProtocolError,
+    ) as error:
         print(f"AgentMeter: {error}", file=sys.stderr)
         return 1
 
@@ -174,7 +226,14 @@ def run_bridge_command(
             print(f"AgentMeter: {error}", file=sys.stderr)
 
         if once:
-            asyncio.run(run_bridge(config, once=True, on_error=report))
+            asyncio.run(
+                run_bridge(
+                    config,
+                    once=True,
+                    collector=select_collector(config),
+                    on_error=report,
+                )
+            )
         else:
 
             async def run_application() -> None:
@@ -193,6 +252,7 @@ def run_bridge_command(
     except (
         ConfigError,
         CodexBarError,
+        LocalSourceError,
         NormalizationError,
         OSError,
         DeviceProtocolError,
