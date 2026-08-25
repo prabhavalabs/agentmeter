@@ -70,6 +70,8 @@ Restarting the bridge clears threshold-crossing memory and may show one current 
 - LaunchAgent: `~/Library/LaunchAgents/com.prabhavalabs.agentmeter.plist`
 - Configuration: `~/.config/AgentMeter/config.toml`
 
+When the macOS configuration is absent, `service install` copies a legacy `~/.config/AgentMeter/config.toml` there once and leaves the legacy file untouched.
+
 The isolated runtime also installs `agentmeter-claude-probe`, a small executable used only as CodexBar's Claude CLI path. It directly executes the signed-in Claude CLI with `--safe-mode`; it does not create another service or retain a child process.
 
 The application support directory is independent of the clone or development virtual environment. Reinstall from the repository after updating the code. Uninstall removes the LaunchAgent but keeps configuration, logs, and the isolated runtime for recovery.
