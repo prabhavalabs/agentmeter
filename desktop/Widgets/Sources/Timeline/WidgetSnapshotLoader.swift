@@ -11,7 +11,13 @@ enum WidgetSnapshotLoadResult: Equatable, Sendable {
 }
 
 struct WidgetSnapshotLoader: Sendable {
-    static let appGroupIdentifier = "group.com.prabhavalabs.agentmeter.shared"
+    static var appGroupIdentifier: String {
+        WidgetAppGroupIdentifier.resolve(
+            plistValue: Bundle.main.object(
+                forInfoDictionaryKey: "AgentMeterAppGroupIdentifier"
+            ) as? String
+        )
+    }
 
     private let store: WidgetSnapshotStore?
 

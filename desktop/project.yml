@@ -13,6 +13,9 @@ packages:
 
 settings:
   base:
+    AGENTMETER_APP_BUNDLE_IDENTIFIER: com.prabhavalabs.agentmeter.desktop
+    AGENTMETER_APP_GROUP_IDENTIFIER: group.com.prabhavalabs.agentmeter.shared
+    AGENTMETER_WIDGET_BUNDLE_IDENTIFIER: com.prabhavalabs.agentmeter.desktop.widget
     CURRENT_PROJECT_VERSION: "1"
     MACOSX_DEPLOYMENT_TARGET: "14.0"
     MARKETING_VERSION: "0.1.2"
@@ -43,8 +46,9 @@ targets:
         CODE_SIGN_STYLE: Manual
         INFOPLIST_FILE: Resources/Info.plist
         PROVISIONING_PROFILE: "$(AGENTMETER_APP_PROVISIONING_PROFILE)"
-        PRODUCT_BUNDLE_IDENTIFIER: com.prabhavalabs.agentmeter.desktop
+        PRODUCT_BUNDLE_IDENTIFIER: "$(AGENTMETER_APP_BUNDLE_IDENTIFIER)"
         PRODUCT_NAME: AgentMeter
+        REGISTER_APP_GROUPS: YES
         GENERATE_INFOPLIST_FILE: NO
         LD_RUNPATH_SEARCH_PATHS:
           - "$(inherited)"
@@ -67,8 +71,9 @@ targets:
         CODE_SIGN_STYLE: Manual
         INFOPLIST_FILE: Widgets/Resources/Info.plist
         PROVISIONING_PROFILE: "$(AGENTMETER_WIDGET_PROVISIONING_PROFILE)"
-        PRODUCT_BUNDLE_IDENTIFIER: com.prabhavalabs.agentmeter.desktop.widget
+        PRODUCT_BUNDLE_IDENTIFIER: "$(AGENTMETER_WIDGET_BUNDLE_IDENTIFIER)"
         PRODUCT_NAME: AgentMeterWidgets
+        REGISTER_APP_GROUPS: YES
         GENERATE_INFOPLIST_FILE: NO
         SKIP_INSTALL: YES
         LD_RUNPATH_SEARCH_PATHS:

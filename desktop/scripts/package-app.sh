@@ -14,6 +14,10 @@ SIGNING_IDENTITY=${CODE_SIGN_IDENTITY:--}
 BRIDGE_PYTHON=${AGENTMETER_PACKAGE_PYTHON:-${DESKTOP_ROOT:h}/.venv/bin/python}
 APP_VERSION=${AGENTMETER_APP_VERSION:-0.1.2}
 APP_BUILD=${AGENTMETER_APP_BUILD:-1}
+APP_IDENTIFIER=${AGENTMETER_APP_BUNDLE_IDENTIFIER:-com.prabhavalabs.agentmeter.desktop}
+WIDGET_IDENTIFIER=${AGENTMETER_WIDGET_BUNDLE_IDENTIFIER:-com.prabhavalabs.agentmeter.desktop.widget}
+SHARED_APP_GROUP=${AGENTMETER_APP_GROUP_IDENTIFIER:-group.com.prabhavalabs.agentmeter.shared}
+MANAGED_CODE_SIGN_STYLE=${AGENTMETER_CODE_SIGN_STYLE:-Manual}
 SIGNING_TEMP_DIRECTORY=""
 
 cleanup_signing_metadata() {
@@ -40,7 +44,15 @@ if [[ "${DISTRIBUTION_MODE}" != "community" && "${DISTRIBUTION_MODE}" != "manage
   echo "AGENTMETER_DISTRIBUTION_MODE must be 'community' or 'managed'." >&2
   exit 1
 fi
+if [[ -z "${APP_IDENTIFIER}" || -z "${WIDGET_IDENTIFIER}" || -z "${SHARED_APP_GROUP}" ]]; then
+  echo "AgentMeter signing identifiers must not be empty." >&2
+  exit 1
+fi
 if [[ "${DISTRIBUTION_MODE}" == "managed" ]]; then
+  if [[ "${MANAGED_CODE_SIGN_STYLE}" != "Manual" && "${MANAGED_CODE_SIGN_STYLE}" != "Automatic" ]]; then
+    echo "AGENTMETER_CODE_SIGN_STYLE must be 'Manual' or 'Automatic'." >&2
+    exit 1
+  fi
   if [[ -z "${AGENTMETER_DEVELOPMENT_TEAM:-}" ]]; then
     echo "AGENTMETER_DEVELOPMENT_TEAM is required for managed packaging." >&2
     exit 1
@@ -101,6 +113,31 @@ decode_provisioning_profile() {
   REPLY="${decoded_profile}"
 }
 
+profile_grants_app_group() {
+  local decoded_profile=$1
+  local expected_group=$2
+  local index=0
+  local grant
+  local prefix
+
+  while grant=$(/usr/libexec/PlistBuddy \
+    -c "Print :Entitlements:com.apple.security.application-groups:${index}" \
+    "${decoded_profile}" 2>/dev/null); do
+    if [[ "${grant}" == "${expected_group}" ]]; then
+      return 0
+    fi
+    if [[ "${grant}" == *\* && "${grant%\*}" != "${grant}" ]]; then
+      prefix=${grant%\*}
+      if [[ "${expected_group}" == "${prefix}"* ]]; then
+        return 0
+      fi
+    fi
+    index=$(( index + 1 ))
+  done
+
+  return 1
+}
+
 resolve_installed_profile() {
   local expected_uuid=$1
   local label=$2
@@ -157,10 +194,10 @@ validate_provisioning_profile() {
   local label=$3
   local expected_uuid=$4
   local decoded_name=$5
+  local expected_group=$6
   local decoded_profile
   local profile_team
   local profile_identifier
-  local profile_groups
   local profile_uuid
 
   if [[ ! -f "${source_profile}" ]]; then
@@ -197,13 +234,8 @@ validate_provisioning_profile() {
     exit 1
   fi
 
-  if ! profile_groups=$(plutil -extract \
-    'Entitlements.com\.apple\.security\.application-groups' \
-    json \
-    -o - \
-    "${decoded_profile}" 2>/dev/null) \
-    || [[ "${profile_groups}" != *\"group.com.prabhavalabs.agentmeter.shared\"* ]]; then
-    echo "The ${label} provisioning profile does not grant group.com.prabhavalabs.agentmeter.shared." >&2
+  if ! profile_grants_app_group "${decoded_profile}" "${expected_group}"; then
+    echo "The ${label} provisioning profile does not grant ${expected_group}." >&2
     exit 1
   fi
 
@@ -249,19 +281,21 @@ if [[ "${DISTRIBUTION_MODE}" == "managed" ]]; then
   APP_PROVISIONING_PROFILE_PATH="${REPLY}"
   validate_provisioning_profile \
     "${APP_PROVISIONING_PROFILE_PATH}" \
-    "com.prabhavalabs.agentmeter.desktop" \
+    "${APP_IDENTIFIER}" \
     "app" \
     "${AGENTMETER_APP_PROVISIONING_PROFILE}" \
-    "requested-app"
+    "requested-app" \
+    "${SHARED_APP_GROUP}"
 
   resolve_installed_profile "${AGENTMETER_WIDGET_PROVISIONING_PROFILE}" "widget"
   WIDGET_PROVISIONING_PROFILE_PATH="${REPLY}"
   validate_provisioning_profile \
     "${WIDGET_PROVISIONING_PROFILE_PATH}" \
-    "com.prabhavalabs.agentmeter.desktop.widget" \
+    "${WIDGET_IDENTIFIER}" \
     "widget" \
     "${AGENTMETER_WIDGET_PROVISIONING_PROFILE}" \
-    "requested-widget"
+    "requested-widget" \
+    "${SHARED_APP_GROUP}"
 fi
 
 if [[ ! -x "${BRIDGE_PYTHON}" ]]; then
@@ -279,16 +313,30 @@ mkdir -p "${ICONSET}"
 if [[ "${DISTRIBUTION_MODE}" == "community" ]]; then
   swift build --package-path "${DESKTOP_ROOT}" --configuration release
 else
+  XCODE_PROVISIONING_FLAGS=()
+  XCODE_APP_PROVISIONING_PROFILE="${AGENTMETER_APP_PROVISIONING_PROFILE}"
+  XCODE_WIDGET_PROVISIONING_PROFILE="${AGENTMETER_WIDGET_PROVISIONING_PROFILE}"
+  XCODE_SIGNING_IDENTITY="${SIGNING_IDENTITY}"
+  if [[ "${MANAGED_CODE_SIGN_STYLE}" == "Automatic" ]]; then
+    XCODE_PROVISIONING_FLAGS=(-allowProvisioningUpdates)
+    XCODE_APP_PROVISIONING_PROFILE=""
+    XCODE_WIDGET_PROVISIONING_PROFILE=""
+    XCODE_SIGNING_IDENTITY="Apple Development"
+  fi
   xcodebuild \
     -project "${DESKTOP_ROOT}/AgentMeter.xcodeproj" \
     -scheme AgentMeter \
     -configuration Release \
     -derivedDataPath "${XCODE_DERIVED_DATA}" \
+    "${XCODE_PROVISIONING_FLAGS[@]}" \
     DEVELOPMENT_TEAM="${AGENTMETER_DEVELOPMENT_TEAM}" \
-    CODE_SIGN_STYLE=Manual \
-    CODE_SIGN_IDENTITY="${SIGNING_IDENTITY}" \
-    AGENTMETER_APP_PROVISIONING_PROFILE="${AGENTMETER_APP_PROVISIONING_PROFILE}" \
-    AGENTMETER_WIDGET_PROVISIONING_PROFILE="${AGENTMETER_WIDGET_PROVISIONING_PROFILE}" \
+    CODE_SIGN_STYLE="${MANAGED_CODE_SIGN_STYLE}" \
+    CODE_SIGN_IDENTITY="${XCODE_SIGNING_IDENTITY}" \
+    AGENTMETER_APP_PROVISIONING_PROFILE="${XCODE_APP_PROVISIONING_PROFILE}" \
+    AGENTMETER_WIDGET_PROVISIONING_PROFILE="${XCODE_WIDGET_PROVISIONING_PROFILE}" \
+    AGENTMETER_APP_BUNDLE_IDENTIFIER="${APP_IDENTIFIER}" \
+    AGENTMETER_WIDGET_BUNDLE_IDENTIFIER="${WIDGET_IDENTIFIER}" \
+    AGENTMETER_APP_GROUP_IDENTIFIER="${SHARED_APP_GROUP}" \
     MARKETING_VERSION="${APP_VERSION}" \
     CURRENT_PROJECT_VERSION="${APP_BUILD}" \
     ENABLE_HARDENED_RUNTIME=YES \
@@ -299,19 +347,37 @@ else
     exit 1
   fi
   verify_managed_bundle_versions "${XCODE_APP_BUNDLE}"
-  validate_provisioning_profile \
-    "${XCODE_APP_BUNDLE}/Contents/embedded.provisionprofile" \
-    "com.prabhavalabs.agentmeter.desktop" \
-    "app" \
-    "${AGENTMETER_APP_PROVISIONING_PROFILE}" \
-    "embedded-app"
-  validate_provisioning_profile \
-    "${XCODE_APP_BUNDLE}/Contents/PlugIns/AgentMeterWidgets.appex/Contents/embedded.provisionprofile" \
-    "com.prabhavalabs.agentmeter.desktop.widget" \
-    "widget" \
-    "${AGENTMETER_WIDGET_PROVISIONING_PROFILE}" \
-    "embedded-widget"
-  "${SCRIPT_DIRECTORY}/verify-widget-bundle.sh" "${XCODE_APP_BUNDLE}"
+  EMBEDDED_APP_PROFILE="${XCODE_APP_BUNDLE}/Contents/embedded.provisionprofile"
+  EMBEDDED_WIDGET_PROFILE="${XCODE_APP_BUNDLE}/Contents/PlugIns/AgentMeterWidgets.appex/Contents/embedded.provisionprofile"
+  if [[ -f "${EMBEDDED_APP_PROFILE}" ]]; then
+    validate_provisioning_profile \
+      "${EMBEDDED_APP_PROFILE}" \
+      "${APP_IDENTIFIER}" \
+      "app" \
+      "${AGENTMETER_APP_PROVISIONING_PROFILE}" \
+      "embedded-app" \
+      "${SHARED_APP_GROUP}"
+  elif [[ "${SHARED_APP_GROUP}" != "${AGENTMETER_DEVELOPMENT_TEAM}."* ]]; then
+    echo "The app provisioning profile is missing." >&2
+    exit 1
+  fi
+  if [[ -f "${EMBEDDED_WIDGET_PROFILE}" ]]; then
+    validate_provisioning_profile \
+      "${EMBEDDED_WIDGET_PROFILE}" \
+      "${WIDGET_IDENTIFIER}" \
+      "widget" \
+      "${AGENTMETER_WIDGET_PROVISIONING_PROFILE}" \
+      "embedded-widget" \
+      "${SHARED_APP_GROUP}"
+  elif [[ "${SHARED_APP_GROUP}" != "${AGENTMETER_DEVELOPMENT_TEAM}."* ]]; then
+    echo "The widget provisioning profile is missing." >&2
+    exit 1
+  fi
+  "${SCRIPT_DIRECTORY}/verify-widget-bundle.sh" \
+    --app-identifier "${APP_IDENTIFIER}" \
+    --widget-identifier "${WIDGET_IDENTIFIER}" \
+    --app-group "${SHARED_APP_GROUP}" \
+    "${XCODE_APP_BUNDLE}"
 fi
 
 VERSION_HOOK=${PACKAGE_WORK}/agentmeter-version.py
@@ -369,6 +435,10 @@ else
     "${APP_BUNDLE}/Contents/Library/LaunchAgents"
 fi
 if [[ "${DISTRIBUTION_MODE}" == "community" ]]; then
+  /usr/libexec/PlistBuddy -c "Set :CFBundleIdentifier ${APP_IDENTIFIER}" \
+    "${APP_BUNDLE}/Contents/Info.plist"
+  /usr/libexec/PlistBuddy -c "Set :AgentMeterAppGroupIdentifier ${SHARED_APP_GROUP}" \
+    "${APP_BUNDLE}/Contents/Info.plist"
   /usr/libexec/PlistBuddy -c "Set :CFBundleShortVersionString ${APP_VERSION}" \
     "${APP_BUNDLE}/Contents/Info.plist"
   /usr/libexec/PlistBuddy -c "Set :CFBundleVersion ${APP_BUILD}" \
@@ -403,17 +473,26 @@ if [[ "${DISTRIBUTION_MODE}" == "community" ]]; then
   "${SCRIPT_DIRECTORY}/verify-widget-bundle.sh" --community "${APP_BUNDLE}"
 else
   verify_managed_bundle_versions "${APP_BUNDLE}"
+  APP_SIGNING_ENTITLEMENTS="${PACKAGE_WORK}/AgentMeter-expanded.entitlements"
+  cp "${DESKTOP_ROOT}/Resources/AgentMeter.entitlements" "${APP_SIGNING_ENTITLEMENTS}"
+  /usr/libexec/PlistBuddy \
+    -c "Set :com.apple.security.application-groups:0 ${SHARED_APP_GROUP}" \
+    "${APP_SIGNING_ENTITLEMENTS}"
   codesign \
     --force \
     --options runtime \
     --timestamp \
-    --entitlements "${DESKTOP_ROOT}/Resources/AgentMeter.entitlements" \
+    --entitlements "${APP_SIGNING_ENTITLEMENTS}" \
     --sign "${SIGNING_IDENTITY}" \
     "${APP_BUNDLE}"
   codesign --verify --strict --verbose=2 \
     "${APP_BUNDLE}/Contents/PlugIns/AgentMeterWidgets.appex"
   codesign --verify --strict --verbose=2 "${APP_BUNDLE}"
-  "${SCRIPT_DIRECTORY}/verify-widget-bundle.sh" "${APP_BUNDLE}"
+  "${SCRIPT_DIRECTORY}/verify-widget-bundle.sh" \
+    --app-identifier "${APP_IDENTIFIER}" \
+    --widget-identifier "${WIDGET_IDENTIFIER}" \
+    --app-group "${SHARED_APP_GROUP}" \
+    "${APP_BUNDLE}"
 fi
 plutil -lint "${APP_BUNDLE}/Contents/Info.plist"
 

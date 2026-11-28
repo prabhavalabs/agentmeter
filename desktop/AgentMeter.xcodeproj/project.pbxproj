@@ -850,9 +850,10 @@
 					"$(inherited)",
 					"@executable_path/../Frameworks",
 				);
-				PRODUCT_BUNDLE_IDENTIFIER = com.prabhavalabs.agentmeter.desktop;
+				PRODUCT_BUNDLE_IDENTIFIER = "$(AGENTMETER_APP_BUNDLE_IDENTIFIER)";
 				PRODUCT_NAME = AgentMeter;
 				PROVISIONING_PROFILE = "$(AGENTMETER_APP_PROVISIONING_PROFILE)";
+				REGISTER_APP_GROUPS = YES;
 				SDKROOT = macosx;
 			};
 			name = Debug;
@@ -953,9 +954,10 @@
 					"@executable_path/../Frameworks",
 					"@executable_path/../../../../Frameworks",
 				);
-				PRODUCT_BUNDLE_IDENTIFIER = com.prabhavalabs.agentmeter.desktop.widget;
+				PRODUCT_BUNDLE_IDENTIFIER = "$(AGENTMETER_WIDGET_BUNDLE_IDENTIFIER)";
 				PRODUCT_NAME = AgentMeterWidgets;
 				PROVISIONING_PROFILE = "$(AGENTMETER_WIDGET_PROVISIONING_PROFILE)";
+				REGISTER_APP_GROUPS = YES;
 				SDKROOT = macosx;
 				SKIP_INSTALL = YES;
 			};
@@ -990,9 +992,10 @@
 					"$(inherited)",
 					"@executable_path/../Frameworks",
 				);
-				PRODUCT_BUNDLE_IDENTIFIER = com.prabhavalabs.agentmeter.desktop;
+				PRODUCT_BUNDLE_IDENTIFIER = "$(AGENTMETER_APP_BUNDLE_IDENTIFIER)";
 				PRODUCT_NAME = AgentMeter;
 				PROVISIONING_PROFILE = "$(AGENTMETER_APP_PROVISIONING_PROFILE)";
+				REGISTER_APP_GROUPS = YES;
 				SDKROOT = macosx;
 			};
 			name = Release;
@@ -1016,6 +1019,9 @@
 		C387DAD9AE5FB81BB9B0505E /* Release */ = {
 			isa = XCBuildConfiguration;
 			buildSettings = {
+				AGENTMETER_APP_BUNDLE_IDENTIFIER = com.prabhavalabs.agentmeter.desktop;
+				AGENTMETER_APP_GROUP_IDENTIFIER = group.com.prabhavalabs.agentmeter.shared;
+				AGENTMETER_WIDGET_BUNDLE_IDENTIFIER = com.prabhavalabs.agentmeter.desktop.widget;
 				ALWAYS_SEARCH_USER_PATHS = NO;
 				CLANG_ANALYZER_NONNULL = YES;
 				CLANG_ANALYZER_NUMBER_OBJECT_CONVERSION = YES_AGGRESSIVE;
@@ -1090,6 +1096,9 @@
 		C7EA363755AEABBB79041E99 /* Debug */ = {
 			isa = XCBuildConfiguration;
 			buildSettings = {
+				AGENTMETER_APP_BUNDLE_IDENTIFIER = com.prabhavalabs.agentmeter.desktop;
+				AGENTMETER_APP_GROUP_IDENTIFIER = group.com.prabhavalabs.agentmeter.shared;
+				AGENTMETER_WIDGET_BUNDLE_IDENTIFIER = com.prabhavalabs.agentmeter.desktop.widget;
 				ALWAYS_SEARCH_USER_PATHS = NO;
 				CLANG_ANALYZER_NONNULL = YES;
 				CLANG_ANALYZER_NUMBER_OBJECT_CONVERSION = YES_AGGRESSIVE;
@@ -1182,9 +1191,10 @@
 					"@executable_path/../Frameworks",
 					"@executable_path/../../../../Frameworks",
 				);
-				PRODUCT_BUNDLE_IDENTIFIER = com.prabhavalabs.agentmeter.desktop.widget;
+				PRODUCT_BUNDLE_IDENTIFIER = "$(AGENTMETER_WIDGET_BUNDLE_IDENTIFIER)";
 				PRODUCT_NAME = AgentMeterWidgets;
 				PROVISIONING_PROFILE = "$(AGENTMETER_WIDGET_PROVISIONING_PROFILE)";
+				REGISTER_APP_GROUPS = YES;
 				SDKROOT = macosx;
 				SKIP_INSTALL = YES;
 			};

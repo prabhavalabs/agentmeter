@@ -4,7 +4,7 @@
 <dict>
     <key>com.apple.security.application-groups</key>
     <array>
-        <string>group.com.prabhavalabs.agentmeter.shared</string>
+        <string>$(AGENTMETER_APP_GROUP_IDENTIFIER)</string>
     </array>
     <key>com.apple.security.app-sandbox</key>
     <true/>

@@ -120,7 +120,13 @@ struct WindowEntityQuery: EntityQuery {
 }
 
 private enum WidgetEntitySnapshotSource {
-    static let appGroupIdentifier = "group.com.prabhavalabs.agentmeter.shared"
+    static var appGroupIdentifier: String {
+        WidgetAppGroupIdentifier.resolve(
+            plistValue: Bundle.main.object(
+                forInfoDictionaryKey: "AgentMeterAppGroupIdentifier"
+            ) as? String
+        )
+    }
 
     static func load() throws -> WidgetSnapshot? {
         guard let directory = FileManager.default.containerURL(

@@ -1,5 +1,6 @@
 import AgentMeterIPC
 import AgentMeterUI
+import AgentMeterWidgetCore
 import Darwin
 import Foundation
 
@@ -10,7 +11,11 @@ enum AppEnvironment {
         let bridge = UnixBridgeClient(path: ipcPath)
         let widgetSnapshotCoordinator: any WidgetSnapshotCoordinating
         if let sharedContainerURL = FileManager.default.containerURL(
-            forSecurityApplicationGroupIdentifier: "group.com.prabhavalabs.agentmeter.shared"
+            forSecurityApplicationGroupIdentifier: WidgetAppGroupIdentifier.resolve(
+                plistValue: Bundle.main.object(
+                    forInfoDictionaryKey: "AgentMeterAppGroupIdentifier"
+                ) as? String
+            )
         ) {
             widgetSnapshotCoordinator = WidgetSnapshotCoordinator(
                 bridge: bridge,

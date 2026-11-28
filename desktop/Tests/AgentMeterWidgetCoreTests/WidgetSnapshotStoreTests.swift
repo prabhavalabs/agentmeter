@@ -3,6 +3,22 @@ import Foundation
 import Testing
 @testable import AgentMeterWidgetCore
 
+@Test func widgetAppGroupIdentifierUsesConfiguredBuildValue() {
+    #expect(
+        WidgetAppGroupIdentifier.resolve(
+            plistValue: "group.fit.iah.agentmeter.localtest.shared"
+        ) == "group.fit.iah.agentmeter.localtest.shared"
+    )
+}
+
+@Test func widgetAppGroupIdentifierFallsBackForUnexpandedBuildSetting() {
+    #expect(
+        WidgetAppGroupIdentifier.resolve(
+            plistValue: "$(AGENTMETER_APP_GROUP_IDENTIFIER)"
+        ) == "group.com.prabhavalabs.agentmeter.shared"
+    )
+}
+
 @Test func snapshotStoreRoundTripsCanonicalSnapshot() throws {
     try withTemporaryDirectory { directory in
         let store = WidgetSnapshotStore(directoryURL: directory)

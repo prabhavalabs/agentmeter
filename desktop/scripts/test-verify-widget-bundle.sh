@@ -6,6 +6,18 @@ readonly SCRIPT_DIRECTORY="${0:A:h}"
 readonly DESKTOP_ROOT="${SCRIPT_DIRECTORY:h}"
 readonly VERIFIER="${SCRIPT_DIRECTORY}/verify-widget-bundle.sh"
 readonly TEST_ROOT="$(mktemp -d "${TMPDIR:-/tmp}/agentmeter-widget-verifier-tests.XXXXXX")"
+readonly DEFAULT_APP_ENTITLEMENTS="${TEST_ROOT}/default-app-entitlements.plist"
+readonly DEFAULT_WIDGET_ENTITLEMENTS="${TEST_ROOT}/default-widget-entitlements.plist"
+
+cp "${DESKTOP_ROOT}/Resources/AgentMeter.entitlements" "${DEFAULT_APP_ENTITLEMENTS}"
+cp "${DESKTOP_ROOT}/Widgets/Resources/AgentMeterWidget.entitlements" \
+    "${DEFAULT_WIDGET_ENTITLEMENTS}"
+/usr/libexec/PlistBuddy \
+    -c 'Set :com.apple.security.application-groups:0 group.com.prabhavalabs.agentmeter.shared' \
+    "${DEFAULT_APP_ENTITLEMENTS}"
+/usr/libexec/PlistBuddy \
+    -c 'Set :com.apple.security.application-groups:0 group.com.prabhavalabs.agentmeter.shared' \
+    "${DEFAULT_WIDGET_ENTITLEMENTS}"
 
 passed=0
 
@@ -41,6 +53,9 @@ new_app() {
     cp "${DESKTOP_ROOT}/Resources/Info.plist" "${app}/Contents/Info.plist"
     cp "${DESKTOP_ROOT}/Widgets/Resources/Info.plist" "${widget}/Contents/Info.plist"
     /usr/libexec/PlistBuddy \
+        -c 'Set :CFBundleIdentifier com.prabhavalabs.agentmeter.desktop' \
+        "${app}/Contents/Info.plist"
+    /usr/libexec/PlistBuddy \
         -c 'Set :CFBundleExecutable AgentMeterWidgets' \
         -c 'Set :CFBundleIdentifier com.prabhavalabs.agentmeter.desktop.widget' \
         -c 'Set :CFBundleName AgentMeterWidgets' \
@@ -54,6 +69,9 @@ new_community_app() {
 
     mkdir -p "${app}/Contents"
     cp "${DESKTOP_ROOT}/Resources/Info.plist" "${app}/Contents/Info.plist"
+    /usr/libexec/PlistBuddy \
+        -c 'Set :CFBundleIdentifier com.prabhavalabs.agentmeter.desktop' \
+        "${app}/Contents/Info.plist"
     print -r -- "${app}"
 }
 
@@ -69,7 +87,7 @@ add_executables() {
 sign_managed_app() {
     local app="$1"
     local widget_entitlements="$2"
-    local app_entitlements="${3:-${DESKTOP_ROOT}/Resources/AgentMeter.entitlements}"
+    local app_entitlements="${3:-${DEFAULT_APP_ENTITLEMENTS}}"
     local widget="${app}/Contents/PlugIns/AgentMeterWidgets.appex"
 
     add_executables "${app}"
@@ -131,6 +149,37 @@ expect_exit() {
 
 spaced_app=$(new_app "AgentMeter fixture with spaces.app")
 expect_pass "unsigned bundle accepts a spaced path" "${VERIFIER}" "${spaced_app}"
+
+custom_app_identifier="fit.iah.agentmeter.localtest"
+custom_widget_identifier="fit.iah.agentmeter.localtest.widget"
+custom_app_group="group.fit.iah.agentmeter.localtest.shared"
+custom_identity_app=$(new_app "Custom signing identity.app")
+custom_app_entitlements="${TEST_ROOT}/custom-app-entitlements.plist"
+custom_widget_entitlements="${TEST_ROOT}/custom-widget-entitlements.plist"
+/usr/libexec/PlistBuddy \
+    -c "Set :CFBundleIdentifier ${custom_app_identifier}" \
+    "${custom_identity_app}/Contents/Info.plist"
+/usr/libexec/PlistBuddy \
+    -c "Set :CFBundleIdentifier ${custom_widget_identifier}" \
+    "${custom_identity_app}/Contents/PlugIns/AgentMeterWidgets.appex/Contents/Info.plist"
+cp "${DEFAULT_APP_ENTITLEMENTS}" "${custom_app_entitlements}"
+cp "${DEFAULT_WIDGET_ENTITLEMENTS}" "${custom_widget_entitlements}"
+/usr/libexec/PlistBuddy \
+    -c "Set :com.apple.security.application-groups:0 ${custom_app_group}" \
+    "${custom_app_entitlements}"
+/usr/libexec/PlistBuddy \
+    -c "Set :com.apple.security.application-groups:0 ${custom_app_group}" \
+    "${custom_widget_entitlements}"
+sign_managed_app \
+    "${custom_identity_app}" \
+    "${custom_widget_entitlements}" \
+    "${custom_app_entitlements}"
+expect_pass "custom managed signing identity is accepted" \
+    "${VERIFIER}" \
+    --app-identifier "${custom_app_identifier}" \
+    --widget-identifier "${custom_widget_identifier}" \
+    --app-group "${custom_app_group}" \
+    "${custom_identity_app}"
 
 community_app=$(new_community_app "Community fixture.app")
 expect_pass "community app has no PlugIns" "${VERIFIER}" --community "${community_app}"
@@ -208,7 +257,7 @@ expect_failure "external widget Info.plist is rejected" \
 mixed_signature=$(new_app "Mixed signature.app")
 add_executables "${mixed_signature}"
 codesign --force --timestamp=none \
-    --entitlements "${DESKTOP_ROOT}/Widgets/Resources/AgentMeterWidget.entitlements" \
+    --entitlements "${DEFAULT_WIDGET_ENTITLEMENTS}" \
     --sign - \
     "${mixed_signature}/Contents/PlugIns/AgentMeterWidgets.appex" >/dev/null 2>&1
 expect_failure "signed widget with unsigned outer app is rejected" \
@@ -218,7 +267,7 @@ expect_failure "signed widget with unsigned outer app is rejected" \
 opposite_mixed_signature=$(new_app "Opposite mixed signature.app")
 add_executables "${opposite_mixed_signature}"
 codesign --force --timestamp=none \
-    --entitlements "${DESKTOP_ROOT}/Resources/AgentMeter.entitlements" \
+    --entitlements "${DEFAULT_APP_ENTITLEMENTS}" \
     --sign - \
     "${opposite_mixed_signature}" >/dev/null 2>&1
 expect_failure "signed outer app with unsigned widget is rejected" \
@@ -230,7 +279,7 @@ add_executables "${missing_widget_group}"
 codesign --force --timestamp=none --sign - \
     "${missing_widget_group}/Contents/PlugIns/AgentMeterWidgets.appex" >/dev/null 2>&1
 codesign --force --timestamp=none \
-    --entitlements "${DESKTOP_ROOT}/Resources/AgentMeter.entitlements" \
+    --entitlements "${DEFAULT_APP_ENTITLEMENTS}" \
     --sign - \
     "${missing_widget_group}" >/dev/null 2>&1
 expect_failure "widget without shared App Group is rejected" \
@@ -240,7 +289,7 @@ expect_failure "widget without shared App Group is rejected" \
 missing_app_group=$(new_app "Missing app App Group.app")
 add_executables "${missing_app_group}"
 codesign --force --timestamp=none \
-    --entitlements "${DESKTOP_ROOT}/Widgets/Resources/AgentMeterWidget.entitlements" \
+    --entitlements "${DEFAULT_WIDGET_ENTITLEMENTS}" \
     --sign - \
     "${missing_app_group}/Contents/PlugIns/AgentMeterWidgets.appex" >/dev/null 2>&1
 codesign --force --timestamp=none --sign - "${missing_app_group}" >/dev/null 2>&1
@@ -251,17 +300,17 @@ expect_failure "app without shared App Group is rejected" \
 signed_app=$(new_app "Valid signed bundle.app")
 add_executables "${signed_app}"
 codesign --force --timestamp=none \
-    --entitlements "${DESKTOP_ROOT}/Widgets/Resources/AgentMeterWidget.entitlements" \
+    --entitlements "${DEFAULT_WIDGET_ENTITLEMENTS}" \
     --sign - \
     "${signed_app}/Contents/PlugIns/AgentMeterWidgets.appex" >/dev/null 2>&1
 codesign --force --timestamp=none \
-    --entitlements "${DESKTOP_ROOT}/Resources/AgentMeter.entitlements" \
+    --entitlements "${DEFAULT_APP_ENTITLEMENTS}" \
     --sign - \
     "${signed_app}" >/dev/null 2>&1
 expect_pass "app and widget with shared App Group pass" "${VERIFIER}" "${signed_app}"
 
 missing_sandbox_entitlements="${TEST_ROOT}/missing-sandbox.plist"
-cp "${DESKTOP_ROOT}/Widgets/Resources/AgentMeterWidget.entitlements" \
+cp "${DEFAULT_WIDGET_ENTITLEMENTS}" \
     "${missing_sandbox_entitlements}"
 /usr/libexec/PlistBuddy -c 'Delete :com.apple.security.app-sandbox' \
     "${missing_sandbox_entitlements}"
@@ -272,7 +321,7 @@ expect_failure "widget without App Sandbox is rejected" \
     "${VERIFIER}" "${missing_sandbox_app}"
 
 disabled_sandbox_entitlements="${TEST_ROOT}/disabled-sandbox.plist"
-cp "${DESKTOP_ROOT}/Widgets/Resources/AgentMeterWidget.entitlements" \
+cp "${DEFAULT_WIDGET_ENTITLEMENTS}" \
     "${disabled_sandbox_entitlements}"
 /usr/libexec/PlistBuddy -c 'Set :com.apple.security.app-sandbox false' \
     "${disabled_sandbox_entitlements}"
@@ -283,7 +332,7 @@ expect_failure "widget with disabled App Sandbox is rejected" \
     "${VERIFIER}" "${disabled_sandbox_app}"
 
 extra_group_entitlements="${TEST_ROOT}/extra-widget-group.plist"
-cp "${DESKTOP_ROOT}/Widgets/Resources/AgentMeterWidget.entitlements" \
+cp "${DEFAULT_WIDGET_ENTITLEMENTS}" \
     "${extra_group_entitlements}"
 /usr/libexec/PlistBuddy \
     -c 'Add :com.apple.security.application-groups:1 string group.example.unexpected' \
@@ -295,7 +344,7 @@ expect_failure "widget with an extra App Group is rejected" \
     "${VERIFIER}" "${extra_group_app}"
 
 extra_app_group_entitlements="${TEST_ROOT}/extra-app-group.plist"
-cp "${DESKTOP_ROOT}/Resources/AgentMeter.entitlements" \
+cp "${DEFAULT_APP_ENTITLEMENTS}" \
     "${extra_app_group_entitlements}"
 /usr/libexec/PlistBuddy \
     -c 'Add :com.apple.security.application-groups:1 string group.example.unexpected' \
@@ -303,7 +352,7 @@ cp "${DESKTOP_ROOT}/Resources/AgentMeter.entitlements" \
 extra_app_group_app=$(new_app "Extra app App Group.app")
 sign_managed_app \
     "${extra_app_group_app}" \
-    "${DESKTOP_ROOT}/Widgets/Resources/AgentMeterWidget.entitlements" \
+    "${DEFAULT_WIDGET_ENTITLEMENTS}" \
     "${extra_app_group_entitlements}"
 expect_failure "app with an extra App Group is rejected" \
     "app entitlements must declare exactly group.com.prabhavalabs.agentmeter.shared" \
@@ -337,7 +386,7 @@ for forbidden_entitlement in \
     com.apple.security.assets.pictures.read-write
 do
     forbidden_entitlements="${TEST_ROOT}/forbidden-${forbidden_entitlement}.plist"
-    cp "${DESKTOP_ROOT}/Widgets/Resources/AgentMeterWidget.entitlements" \
+    cp "${DEFAULT_WIDGET_ENTITLEMENTS}" \
         "${forbidden_entitlements}"
     /usr/libexec/PlistBuddy -c "Add :${forbidden_entitlement} bool true" \
         "${forbidden_entitlements}"

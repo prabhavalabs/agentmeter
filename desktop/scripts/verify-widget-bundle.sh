@@ -2,10 +2,10 @@
 
 set -euo pipefail
 
-readonly EXPECTED_APP_IDENTIFIER="com.prabhavalabs.agentmeter.desktop"
-readonly EXPECTED_WIDGET_IDENTIFIER="com.prabhavalabs.agentmeter.desktop.widget"
+EXPECTED_APP_IDENTIFIER="com.prabhavalabs.agentmeter.desktop"
+EXPECTED_WIDGET_IDENTIFIER="com.prabhavalabs.agentmeter.desktop.widget"
 readonly EXPECTED_EXTENSION_POINT="com.apple.widgetkit-extension"
-readonly SHARED_APP_GROUP="group.com.prabhavalabs.agentmeter.shared"
+SHARED_APP_GROUP="group.com.prabhavalabs.agentmeter.shared"
 readonly -a FORBIDDEN_WIDGET_ENTITLEMENTS=(
     com.apple.security.network.client
     com.apple.security.network.server
@@ -57,7 +57,8 @@ fail() {
 }
 
 usage() {
-    print -u2 -- "usage: ${0:t} [--community] [--] <AgentMeter.app>"
+    print -u2 -- \
+        "usage: ${0:t} [--community] [--app-identifier <id>] [--widget-identifier <id>] [--app-group <id>] [--] <AgentMeter.app>"
     exit 64
 }
 
@@ -69,6 +70,24 @@ while (( $# > 0 )); do
         --community)
             [[ "${community_mode}" == false ]] || usage
             community_mode=true
+            shift
+            ;;
+        --app-identifier)
+            shift
+            (( $# > 0 )) || usage
+            EXPECTED_APP_IDENTIFIER="$1"
+            shift
+            ;;
+        --widget-identifier)
+            shift
+            (( $# > 0 )) || usage
+            EXPECTED_WIDGET_IDENTIFIER="$1"
+            shift
+            ;;
+        --app-group)
+            shift
+            (( $# > 0 )) || usage
+            SHARED_APP_GROUP="$1"
             shift
             ;;
         --)
@@ -89,6 +108,12 @@ while (( $# > 0 )); do
 done
 
 [[ -n "${app_bundle}" ]] || usage
+[[ -n "${EXPECTED_APP_IDENTIFIER}" ]] || usage
+[[ -n "${EXPECTED_WIDGET_IDENTIFIER}" ]] || usage
+[[ -n "${SHARED_APP_GROUP}" ]] || usage
+readonly EXPECTED_APP_IDENTIFIER
+readonly EXPECTED_WIDGET_IDENTIFIER
+readonly SHARED_APP_GROUP
 [[ -d "${app_bundle}" ]] || fail "app bundle not found at ${app_bundle}"
 [[ ! -L "${app_bundle}" ]] || fail "app bundle must not be a symlink: ${app_bundle}"
 
